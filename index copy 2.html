@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Aures Tourism Map</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Source+Sans+3:wght@300;400;600&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --sand: #e8d5a3;
+      --rust: #c0622a;
+      --terracotta: #d4845a;
+      --ochre: #b8860b;
+      --deep: #1a1008;
+      --dark-wood: #2c1a0e;
+      --cream: #f5ead0;
+      --mountain: #4a6741;
+      --sky: #6ba3be;
+      --gold: #d4a017;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Source Sans 3', sans-serif;
+      background: var(--deep);
+      color: var(--cream);
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    /* Grain overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 1000;
+      opacity: 0.4;
+    }
+
+    /* ===== HEADER ===== */
+    #header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 900;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+      height: 68px;
+      background: linear-gradient(to bottom, rgba(26,16,8,0.97) 60%, transparent);
+      border-bottom: 1px solid rgba(212,160,23,0.2);
+    }
+
+    .header-title {
+      font-family: 'Cinzel Decorative', serif;
+      font-size: 1.35rem;
+      color: var(--gold);
+      letter-spacing: 0.08em;
+      text-shadow: 0 0 30px rgba(212,160,23,0.4);
+    }
+
+    .header-title span {
+      color: var(--terracotta);
+      font-size: 0.8rem;
+      display: block;
+      font-family: 'Lora', serif;
+      font-style: italic;
+      letter-spacing: 0.15em;
+      text-shadow: none;
+      color: var(--sand);
+      margin-top: 1px;
+    }
+
+    .header-badge {
+      background: rgba(212,160,23,0.12);
+      border: 1px solid rgba(212,160,23,0.35);
+      color: var(--sand);
+      font-size: 0.72rem;
+      padding: 5px 14px;
+      letter-spacing: 0.12em;
+      font-family: 'Source Sans 3', sans-serif;
+      text-transform: uppercase;
+    }
+
+    /* ===== MAP CONTAINER ===== */
+    #map {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    /* ===== FILTER SIDEBAR ===== */
+    #sidebar {
+      position: fixed;
+      top: 80px;
+      left: 18px;
+      z-index: 800;
+      width: 210px;
+      background: rgba(26,16,8,0.92);
+      border: 1px solid rgba(212,160,23,0.25);
+      padding: 18px 16px;
+      backdrop-filter: blur(12px);
+    }
+
+    #sidebar h3 {
+      font-family: 'Lora', serif;
+      font-size: 0.75rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(212,160,23,0.2);
+    }
+
+    .filter-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 0;
+      cursor: pointer;
+      transition: opacity 0.2s;
+      border: none;
+      background: none;
+      width: 100%;
+      text-align: left;
+      color: var(--cream);
+    }
+
+    .filter-item:hover { opacity: 0.7; }
+
+    .filter-dot {
+      width: 11px; height: 11px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .filter-label {
+      font-size: 0.82rem;
+      letter-spacing: 0.04em;
+    }
+
+    .filter-count {
+      margin-left: auto;
+      font-size: 0.7rem;
+      color: var(--sand);
+      opacity: 0.6;
+    }
+
+    .filter-item.inactive .filter-dot { opacity: 0.25; }
+    .filter-item.inactive .filter-label { opacity: 0.35; }
+
+    /* ===== INFO PANEL ===== */
+    #info-panel {
+      position: fixed;
+      bottom: -100%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(520px, 92vw);
+      background: rgba(22,12,4,0.97);
+      border: 1px solid rgba(212,160,23,0.35);
+      border-bottom: none;
+      padding: 28px 30px 26px;
+      z-index: 850;
+      transition: bottom 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+      backdrop-filter: blur(16px);
+    }
+
+    #info-panel.open {
+      bottom: 0;
+    }
+
+    #info-panel::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--rust), var(--gold), var(--rust));
+    }
+
+    .panel-close {
+      position: absolute;
+      top: 14px; right: 16px;
+      background: none; border: none;
+      color: var(--sand); cursor: pointer;
+      font-size: 1.1rem;
+      opacity: 0.5;
+      line-height: 1;
+      transition: opacity 0.2s;
+    }
+    .panel-close:hover { opacity: 1; }
+
+    .panel-category {
+      font-size: 0.68rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+      font-family: 'Source Sans 3';
+    }
+
+    .panel-name {
+      font-family: 'Cinzel Decorative', serif;
+      font-size: 1.15rem;
+      color: var(--gold);
+      margin-bottom: 6px;
+      line-height: 1.3;
+    }
+
+    .panel-arabic {
+      font-size: 1rem;
+      color: var(--terracotta);
+      font-style: italic;
+      font-family: 'Lora', serif;
+      margin-bottom: 14px;
+      direction: rtl;
+      text-align: right;
+    }
+
+    .panel-divider {
+      height: 1px;
+      background: linear-gradient(90deg, rgba(212,160,23,0.4), transparent);
+      margin-bottom: 14px;
+    }
+
+    .panel-desc {
+      font-size: 0.875rem;
+      line-height: 1.72;
+      color: rgba(245,234,208,0.82);
+      margin-bottom: 16px;
+    }
+
+    .panel-meta {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .meta-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .meta-key {
+      font-size: 0.65rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--gold);
+      opacity: 0.6;
+    }
+
+    .meta-val {
+      font-size: 0.82rem;
+      color: var(--sand);
+    }
+
+    /* ===== SCALE LEGEND ===== */
+    #legend {
+      position: fixed;
+      bottom: 22px;
+      right: 18px;
+      z-index: 800;
+      background: rgba(26,16,8,0.9);
+      border: 1px solid rgba(212,160,23,0.2);
+      padding: 12px 16px;
+      font-size: 0.7rem;
+      letter-spacing: 0.08em;
+      color: var(--sand);
+      opacity: 0.7;
+    }
+
+    /* ===== CUSTOM MARKERS ===== */
+    .custom-pin {
+      position: relative;
+      width: 32px; height: 32px;
+    }
+
+    .custom-pin svg {
+      width: 32px; height: 38px;
+      filter: drop-shadow(0 3px 8px rgba(0,0,0,0.6));
+      transition: transform 0.2s;
+    }
+
+    .custom-pin:hover svg {
+      transform: scale(1.25) translateY(-3px);
+    }
+
+    /* ===== LEAFLET OVERRIDES ===== */
+    .leaflet-container {
+      background: #0e0a04;
+      font-family: 'Source Sans 3', sans-serif;
+    }
+
+    .leaflet-control-zoom {
+      border: 1px solid rgba(212,160,23,0.3) !important;
+      border-radius: 0 !important;
+      overflow: hidden;
+      box-shadow: none !important;
+    }
+
+    .leaflet-control-zoom a {
+      background: rgba(26,16,8,0.95) !important;
+      color: var(--gold) !important;
+      border-bottom: 1px solid rgba(212,160,23,0.2) !important;
+      width: 32px !important; height: 32px !important;
+      line-height: 32px !important;
+      font-size: 16px !important;
+    }
+
+    .leaflet-control-zoom a:hover {
+      background: rgba(212,160,23,0.15) !important;
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(26,16,8,0.7) !important;
+      color: rgba(245,234,208,0.35) !important;
+      font-size: 10px !important;
+    }
+
+    /* ===== TOOLTIP ===== */
+    .site-tooltip {
+      background: rgba(22,12,4,0.95);
+      border: 1px solid rgba(212,160,23,0.4);
+      color: var(--cream);
+      font-family: 'Lora', serif;
+      font-size: 0.8rem;
+      padding: 6px 12px;
+      border-radius: 0;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+      white-space: nowrap;
+    }
+
+    .site-tooltip::before { display: none; }
+
+    /* ===== PULSE RINGS ===== */
+    @keyframes pulse-ring {
+      0% { transform: scale(1); opacity: 0.6; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+
+    .pulse-wrapper {
+      position: relative;
+      width: 36px; height: 36px;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    .pulse-ring {
+      position: absolute;
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      border: 2px solid currentColor;
+      animation: pulse-ring 2s ease-out infinite;
+    }
+
+    .pulse-ring:nth-child(2) { animation-delay: 0.6s; }
+
+    /* ===== LOADING ===== */
+    #loader {
+      position: fixed;
+      inset: 0;
+      background: var(--deep);
+      z-index: 2000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      transition: opacity 0.6s ease 0.3s;
+    }
+
+    #loader.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .loader-title {
+      font-family: 'Cinzel Decorative', serif;
+      font-size: 1.6rem;
+      color: var(--gold);
+      letter-spacing: 0.1em;
+      text-shadow: 0 0 40px rgba(212,160,23,0.5);
+    }
+
+    .loader-bar {
+      width: 180px; height: 2px;
+      background: rgba(212,160,23,0.15);
+      overflow: hidden;
+    }
+
+    .loader-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--rust), var(--gold));
+      animation: loadfill 1.2s ease forwards;
+    }
+
+    @keyframes loadfill {
+      from { width: 0; }
+      to { width: 100%; }
+    }
+
+    .loader-sub {
+      font-family: 'Lora', serif;
+      font-style: italic;
+      color: var(--sand);
+      opacity: 0.5;
+      font-size: 0.85rem;
+      letter-spacing: 0.12em;
+    }
+
+    /* Responsive */
+    @media (max-width: 600px) {
+      #sidebar { display: none; }
+      .header-title { font-size: 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Loader -->
+  <div id="loader">
+    <div class="loader-title">AURES</div>
+    <div class="loader-bar"><div class="loader-fill"></div></div>
+    <div class="loader-sub">Chargement de la carte touristique...</div>
+  </div>
+
+  <!-- Header -->
+  <header id="header">
+    <div class="header-title">
+      AURES TOURISME
+      <span>Wilaya de Batna &mdash; Algerie</span>
+    </div>
+    <div class="header-badge">Carte Interactive</div>
+  </header>
+
+  <!-- Map -->
+  <div id="map"></div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar">
+    <h3>Categories</h3>
+    <div id="filter-list"></div>
+  </aside>
+
+  <!-- Info Panel -->
+  <div id="info-panel">
+    <button class="panel-close" onclick="closePanel()">x</button>
+    <div class="panel-category" id="p-cat"></div>
+    <div class="panel-name" id="p-name"></div>
+    <div class="panel-arabic" id="p-arabic"></div>
+    <div class="panel-divider"></div>
+    <div class="panel-desc" id="p-desc"></div>
+    <div class="panel-meta" id="p-meta"></div>
+  </div>
+
+  <!-- Legend -->
+  <div id="legend">Aurès &mdash; Nord-Est Algérien</div>
+
+  <script>
+    // ============================================================
+    // DATA
+    // ============================================================
+    const CATEGORIES = {
+      archeologie: { label: 'Archéologie & Ruines', color: '#c0622a', icon: 'M' },
+      nature:      { label: 'Nature & Montagnes',   color: '#4a8c5c', icon: 'N' },
+      village:     { label: 'Villages Berbères',    color: '#d4a017', icon: 'V' },
+      desert:      { label: 'Portes du Sahara',     color: '#b8860b', icon: 'D' },
+      source:      { label: 'Sources & Cascades',   color: '#5a9db8', icon: 'S' },
+    };
+
+    const SITES = [
+      {
+        id: 1,
+        name: 'Timgad',
+        arabic: 'تيمقاد',
+        cat: 'archeologie',
+        lat: 35.4882, lng: 6.4672,
+        desc: 'Cité romaine fondée en 100 après J.-C. par l\'Empereur Trajan. Surnommée la "Pompéi africaine", elle est inscrite au Patrimoine Mondial de l\'UNESCO. Ses rues à angle droit et ses monuments sont parmi les mieux conservés d\'Afrique du Nord.',
+        altitude: '1050 m',
+        periode: 'IIe siècle ap. J.-C.',
+        statut: 'UNESCO'
+      },
+      {
+        id: 2,
+        name: 'Djebel Chelia',
+        arabic: 'جبل شيليا',
+        cat: 'nature',
+        lat: 35.3167, lng: 6.6333,
+        desc: 'Point culminant du nord de l\'Algérie à 2328 m d\'altitude, situé dans le massif des Aurès. Sommet majestueux entouré de forêts de cèdres de l\'Atlas, offrant une vue panoramique exceptionnelle. Lieu de trekking et de randonnée prisé.',
+        altitude: '2328 m',
+        periode: 'Massif primaire',
+        statut: 'Zone protégée'
+      },
+      {
+        id: 3,
+        name: 'Arris',
+        arabic: 'آريس',
+        cat: 'village',
+        lat: 35.0971, lng: 6.3333,
+        desc: 'Coeur de la culture chaoui (amazigh), Arris est une ville authentique nichée dans les gorges. Elle est le berceau de l\'histoire de résistance berbère et le foyer de traditions séculaires: musique chaoui, bijouterie en argent, et tapis artisanaux.',
+        altitude: '1200 m',
+        periode: 'Antiquité',
+        statut: 'Patrimoine vivant'
+      },
+      {
+        id: 4,
+        name: 'Gorges de Tighanimine',
+        arabic: 'وادي تيغانيمين',
+        cat: 'nature',
+        lat: 35.2300, lng: 6.3500,
+        desc: 'Spectaculaires gorges creusées par l\'Oued El-Abiod, aux parois rocheuses ocres et rouges s\'élevant à plus de 300 m. Un des paysages les plus dramatiques et photogéniques des Aurès, serpentant entre falaises de grès et jardins en terrasses.',
+        altitude: '900 m',
+        periode: 'Géologique',
+        statut: 'Site naturel'
+      },
+      {
+        id: 5,
+        name: 'Menaa',
+        arabic: 'منعة',
+        cat: 'village',
+        lat: 35.1833, lng: 6.2167,
+        desc: 'Village perché sur les hauteurs des Aurès, réputé pour ses architectures traditionnelles en pierre et terre cuite. Ses ruelles étroites, ses toits-terrasses et ses jardins suspendus en font l\'un des villages les plus pittoresques de la région.',
+        altitude: '1050 m',
+        periode: 'Médiéval',
+        statut: 'Village classé'
+      },
+      {
+        id: 6,
+        name: 'Biskra — Porte du Sahara',
+        arabic: 'بسكرة',
+        cat: 'desert',
+        lat: 34.8519, lng: 5.7281,
+        desc: 'Surnommée "La Reine des Ziban", Biskra marque la transition entre les Aurès et le Grand Sahara. Ses palmeraies, ses dunes de sable doré et son marché traditionnel en font une destination incontournable. André Gide y écrivit des pages célèbres.',
+        altitude: '86 m',
+        periode: 'Antique',
+        statut: 'Ville oasis'
+      },
+      {
+        id: 7,
+        name: 'Cascades de Beni Odjana',
+        arabic: 'شلالات بني وجانة',
+        cat: 'source',
+        lat: 35.5200, lng: 5.9500,
+        desc: 'Magnifiques cascades jaillissant des versants nord des Aurès, entourées d\'une végétation luxuriante. L\'eau claire et fraîche dévale des rochers calcaires dans un cadre idyllique, formant des vasques naturelles propices à la baignade.',
+        altitude: '780 m',
+        periode: 'Naturelle',
+        statut: 'Accessible'
+      },
+      {
+        id: 8,
+        name: 'Batna — Carrefour des Aurès',
+        arabic: 'باتنة',
+        cat: 'village',
+        lat: 35.5553, lng: 6.1742,
+        desc: 'Capitale de la wilaya et porte d\'entrée des Aurès. Fondée en 1848, Batna possède un musée archéologique riche en artefacts romains et berbères, et constitue la base logistique idéale pour explorer l\'ensemble de la région.',
+        altitude: '1050 m',
+        periode: 'XIXe siècle',
+        statut: 'Wilaya capitale'
+      },
+      {
+        id: 9,
+        name: 'Ouled Fayet — Ksour',
+        arabic: 'قصور بن يعلا',
+        cat: 'archeologie',
+        lat: 35.0200, lng: 5.8000,
+        desc: 'Anciens ksour (villages fortifiés) témoignant de l\'architecture vernaculaire saharienne. Ces constructions en pisé et en pierre, avec leurs tours de guet et leur organisation tribale, représentent un mode de vie millénaire face au désert.',
+        altitude: '450 m',
+        periode: 'Médiéval',
+        statut: 'Patrimoine classé'
+      },
+      {
+        id: 10,
+        name: 'Parc National de Belezma',
+        arabic: 'حديقة بلزمة الوطنية',
+        cat: 'nature',
+        lat: 35.6500, lng: 6.0500,
+        desc: 'Parc national abritant la plus grande forêt de cèdres de l\'Atlas en Algérie. Ces cèdres millénaires, dont certains atteignent 50 m de hauteur et 1000 ans d\'âge, constituent un écosystème unique avec une faune diversifiée: singes magots, chacals, aigles.',
+        altitude: '1600 m',
+        periode: 'Biodiversité',
+        statut: 'Parc national'
+      },
+    ];
+
+    // ============================================================
+    // STATE
+    // ============================================================
+    let activeFilters = new Set(Object.keys(CATEGORIES));
+    let markers = {};
+    let map;
+
+    // ============================================================
+    // MARKER SVG
+    // ============================================================
+    function makePinSVG(color) {
+      return `<svg viewBox="0 0 32 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M16 1C8.82 1 3 6.82 3 14c0 9.5 13 25 13 25S29 23.5 29 14C29 6.82 23.18 1 16 1z"
+          fill="${color}" stroke="rgba(255,255,255,0.35)" stroke-width="1.2"/>
+        <circle cx="16" cy="14" r="5.5" fill="rgba(255,255,255,0.22)" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>
+      </svg>`;
+    }
+
+    function makeIcon(cat) {
+      const c = CATEGORIES[cat];
+      return L.divIcon({
+        className: '',
+        iconSize: [32, 40],
+        iconAnchor: [16, 38],
+        tooltipAnchor: [0, -38],
+        html: `<div class="custom-pin">${makePinSVG(c.color)}</div>`
+      });
+    }
+
+    // ============================================================
+    // INIT MAP
+    // ============================================================
+    window.addEventListener('load', () => {
+      setTimeout(() => {
+        document.getElementById('loader').classList.add('hidden');
+      }, 1500);
+
+      map = L.map('map', {
+        center: [35.25, 6.15],
+        zoom: 9,
+        zoomControl: false,
+        attributionControl: true,
+      });
+
+      L.control.zoom({ position: 'topright' }).addTo(map);
+
+      // Tile layer — muted dark desert aesthetic
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; CartoDB &copy; OpenStreetMap contributors',
+        maxZoom: 18,
+        subdomains: 'abcd',
+      }).addTo(map);
+
+      // Add markers
+      SITES.forEach(site => {
+        const marker = L.marker([site.lat, site.lng], {
+          icon: makeIcon(site.cat),
+        });
+
+        marker.bindTooltip(site.name, {
+          className: 'site-tooltip',
+          direction: 'top',
+          offset: [0, -36],
+        });
+
+        marker.on('click', () => openPanel(site));
+        marker.addTo(map);
+        markers[site.id] = { marker, site };
+      });
+
+      buildFilters();
+    });
+
+    // ============================================================
+    // FILTERS
+    // ============================================================
+    function buildFilters() {
+      const container = document.getElementById('filter-list');
+      Object.entries(CATEGORIES).forEach(([key, cat]) => {
+        const count = SITES.filter(s => s.cat === key).length;
+        const btn = document.createElement('button');
+        btn.className = 'filter-item';
+        btn.dataset.cat = key;
+        btn.innerHTML = `
+          <span class="filter-dot" style="background:${cat.color}"></span>
+          <span class="filter-label">${cat.label}</span>
+          <span class="filter-count">${count}</span>
+        `;
+        btn.addEventListener('click', () => toggleFilter(key, btn));
+        container.appendChild(btn);
+      });
+    }
+
+    function toggleFilter(cat, btn) {
+      if (activeFilters.has(cat)) {
+        activeFilters.delete(cat);
+        btn.classList.add('inactive');
+      } else {
+        activeFilters.add(cat);
+        btn.classList.remove('inactive');
+      }
+      Object.values(markers).forEach(({ marker, site }) => {
+        if (activeFilters.has(site.cat)) {
+          map.addLayer(marker);
+        } else {
+          map.removeLayer(marker);
+        }
+      });
+    }
+
+    // ============================================================
+    // INFO PANEL
+    // ============================================================
+    function openPanel(site) {
+      const cat = CATEGORIES[site.cat];
+      document.getElementById('p-cat').textContent = cat.label;
+      document.getElementById('p-cat').style.color = cat.color;
+      document.getElementById('p-name').textContent = site.name;
+      document.getElementById('p-arabic').textContent = site.arabic;
+      document.getElementById('p-desc').textContent = site.desc;
+
+      const meta = document.getElementById('p-meta');
+      meta.innerHTML = `
+        <div class="meta-item">
+          <span class="meta-key">Altitude</span>
+          <span class="meta-val">${site.altitude}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-key">Periode</span>
+          <span class="meta-val">${site.periode}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-key">Statut</span>
+          <span class="meta-val">${site.statut}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-key">Coord.</span>
+          <span class="meta-val">${site.lat.toFixed(4)}, ${site.lng.toFixed(4)}</span>
+        </div>
+      `;
+
+      document.getElementById('info-panel').classList.add('open');
+
+      map.flyTo([site.lat, site.lng], 12, {
+        animate: true,
+        duration: 1.2,
+        easeLinearity: 0.3
+      });
+    }
+
+    function closePanel() {
+      document.getElementById('info-panel').classList.remove('open');
+    }
+
+    // Close panel on map click
+    document.getElementById('map').addEventListener('click', function(e) {
+      if (e.target === this) closePanel();
+    });
+  </script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
